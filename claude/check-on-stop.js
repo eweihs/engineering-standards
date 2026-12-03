@@ -4,13 +4,22 @@
 //
 // Usage in .claude/settings.json: node <this file> [command]
 // The command defaults to `npm run check`.
+//
+// One check runs at a time per repository, worktrees included: a stop that
+// finds another check running waits for it, then checks the tree again.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 // After this many failed attempts in a row the agent may stop, so a check it
 // cannot fix does not loop forever.
 const MAX_ATTEMPTS = 3;
 const OUTPUT_LINES = 80;
+// How long a stop waits for another check before it lets the agent stop
+// unchecked. The hook's timeout must cover this wait plus one check.
+const WAIT_SECONDS = Number(process.env.CHECK_ON_STOP_WAIT_SECONDS ?? 300);
+const POLL_MS = 1000;
 
 const command = process.argv.slice(2).join(" ") || "npm run check";
 
@@ -55,6 +64,62 @@ const hashWorkingTree = () => {
   }
 };
 
+const isAlive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: the process exists but belongs to someone else.
+    return error.code === "EPERM";
+  }
+};
+
+const readLock = (file) => {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+};
+
+// The lock lives in the repository's common git directory, so worktrees of
+// one repository share it: their checks can still collide on fixed ports or
+// other resources outside the worktree. It holds the holder's pid, so a lock
+// left by a killed hook is taken over.
+const acquireLock = async () => {
+  let commonDir;
+  try {
+    commonDir = git(["rev-parse", "--git-common-dir"]);
+  } catch {
+    // Not a git repository: nothing to share a lock through.
+    return { acquired: true };
+  }
+  const file = join(commonDir, "engineering-standards-check.lock");
+  const deadline = Date.now() + WAIT_SECONDS * 1000;
+
+  for (;;) {
+    try {
+      writeFileSync(file, String(process.pid), { flag: "wx" });
+      process.on("exit", () => {
+        if (readLock(file) === String(process.pid)) unlinkSync(file);
+      });
+      return { acquired: true };
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+
+    const holder = readLock(file);
+    if (holder !== null && !isAlive(Number(holder))) {
+      // Only remove the lock that was read, not one another stop just took.
+      if (readLock(file) === holder) unlinkSync(file);
+      continue;
+    }
+    if (Date.now() >= deadline) return { acquired: false, holder };
+    await sleep(POLL_MS);
+  }
+};
+
 const readState = (file) => {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
@@ -66,6 +131,13 @@ const readState = (file) => {
 
 const input = readInput();
 process.chdir(process.env.CLAUDE_PROJECT_DIR ?? input.cwd ?? process.cwd());
+
+const lock = await acquireLock();
+if (!lock.acquired) {
+  const message = `Another check (pid ${lock.holder}) was still running after ${WAIT_SECONDS} seconds, so \`${command}\` did not run. The agent stopped unchecked.`;
+  process.stdout.write(JSON.stringify({ systemMessage: message }));
+  process.exit(0);
+}
 
 const stateFile = gitPath("engineering-standards-check.json");
 const state = stateFile ? readState(stateFile) : {};
