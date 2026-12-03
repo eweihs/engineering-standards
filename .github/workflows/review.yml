@@ -54,10 +54,11 @@ jobs:
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v5
+      # Only GitHub's runners cache npm, as in check.yml.
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ inputs.node-version }}
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
       # Installs the guidelines the reviewer reads; no package scripts run.
       - run: npm ci --ignore-scripts
       # The reviewer may only run plain `gh pr` commands, and a piped or chained one is denied.

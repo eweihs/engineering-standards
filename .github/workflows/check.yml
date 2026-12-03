@@ -45,10 +45,12 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - uses: actions/checkout@v5
+      # Only GitHub's runners cache npm: a self-hosted one keeps ~/.npm between runs, and fetching
+      # GitHub's copy of it over the machine's own connection takes minutes.
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ inputs.node-version }}
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
       # Restored from the last run with the same lockfile, or else the latest one, and saved after
       # a green run with a new lockfile: what the tests download is fetched once, not every run.
       - if: inputs.cache-paths != ''

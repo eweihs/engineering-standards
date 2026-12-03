@@ -170,6 +170,8 @@ GitHub's runners are free for public repos and paid by the minute for private on
 
 The runner must have what `ubuntu-latest` provides that the workflow uses: `bash`, `git`, `gh` for the review, and `apt-get` with root or `sudo` for `playwright: true`. Never give a public repo a self-hosted runner: anyone could run code on it through a pull request.
 
+Only GitHub's runners restore npm's cache from GitHub. A self-hosted runner is expected to keep `~/.npm` between runs, since downloading GitHub's copy over its own connection can take minutes. A runner that starts empty every time, such as CodeBuild's, therefore has no npm cache.
+
 Make the `check` job a required status check in the repository's branch protection, so a red pull request cannot merge.
 
 ### Agent review
