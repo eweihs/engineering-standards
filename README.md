@@ -227,7 +227,7 @@ Block the agent from finishing while `check` fails, in the project's `.claude/se
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/node_modules/@eweihs/engineering-standards/claude/check-on-stop.js\"",
-            "timeout": 900
+            "timeout": 1200
           }
         ]
       }
@@ -237,6 +237,8 @@ Block the agent from finishing while `check` fails, in the project's `.claude/se
 ```
 
 When the agent tries to finish, the hook runs `npm run check` and hands any failure back to it. It skips the run when no file changed since the last passing check, and lets the agent stop after three failed attempts in a row, with a warning. To run a different command, add it after the path.
+
+Only one check runs at a time per repository, across all of its worktrees, so sessions working side by side do not share a build folder or a test port mid-run. A stop that finds another check running waits for it, then checks again, and skips the run when that check passed the same files. After five minutes of waiting it lets the agent stop unchecked, with a warning; set `CHECK_ON_STOP_WAIT_SECONDS` to change that. Keep the hook's `timeout` above the wait plus one check.
 
 Add the review as a skill, in the project's `.claude/skills/review-branch/SKILL.md`:
 

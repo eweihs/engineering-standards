@@ -6,6 +6,10 @@
   "license": "MIT",
   "repository": "github:eweihs/engineering-standards",
   "type": "module",
+  "scripts": {
+    "test": "npm run test:unit",
+    "test:unit": "node --test \"claude/*.test.js\""
+  },
   "exports": {
     "./eslint/base": "./eslint/base.js",
     "./eslint/next": "./eslint/next.js",
@@ -18,6 +22,7 @@
   },
   "files": [
     "claude",
+    "!claude/*.test.js",
     "eslint",
     "guidelines",
     "knip",
